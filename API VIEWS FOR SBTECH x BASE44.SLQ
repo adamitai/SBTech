@@ -1,0 +1,146 @@
+-- ============================================================
+-- API VIEWS FOR SBTECH x BASE44
+-- ============================================================
+
+-- 1) Simple list of target organizations with profile
+CREATE VIEW api_targets_with_profiles AS
+SELECT
+  o.id                   AS target_org_id,
+  o.name                 AS name,
+  o.segment              AS segment,
+  o.hq_country           AS hq_country,
+  o.tags                 AS org_tags,
+  op.indication_area     AS indication_area,
+  op.tech_focus          AS tech_focus,
+  op.stage               AS stage,
+  op.therapeutic_modality AS therapeutic_modality,
+  op.tags                AS profile_tags,
+  op.value_prop_text     AS value_prop_text
+FROM organizations o
+LEFT JOIN organization_profiles op
+  ON op.organization_id = o.id
+WHERE o.type = 'target';
+
+
+-- 2) Partner-specific view of targets + latest sentiment
+--    One row per (partner_org_id, target_org_id)
+CREATE VIEW api_partner_targets AS
+SELECT DISTINCT ON (s.partner_org_id, t.id)
+  s.partner_org_id                 AS partner_org_id,
+  t.id                             AS target_org_id,
+  t.name                           AS target_name,
+  t.segment                        AS target_segment,
+  t.hq_country                     AS target_hq_country,
+  t.tags                           AS target_tags,
+  op.indication_area               AS indication_area,
+  op.tech_focus                    AS tech_focus,
+  op.stage                         AS stage,
+  op.therapeutic_modality          AS therapeutic_modality,
+  op.value_prop_text               AS value_prop_text,
+  s.sentiment_score                AS sentiment_score,
+  s.fit_tags                       AS fit_tags,
+  s.summary                        AS sentiment_summary,
+  s.full_rationale                 AS sentiment_rationale,
+  s.source_type                    AS sentiment_source_type,
+  s.source_user_id                 AS sentiment_source_user_id,
+  s.created_at                     AS sentiment_created_at
+FROM organizations t
+JOIN organization_profiles op
+  ON op.organization_id = t.id
+LEFT JOIN organization_sentiments s
+  ON s.target_org_id = t.id
+WHERE t.type = 'target'
+ORDER BY
+  s.partner_org_id,
+  t.id,
+  s.created_at DESC;
+
+
+-- 3) Organization details (partner or target) + profile
+CREATE VIEW api_org_details AS
+SELECT
+  o.id                   AS org_id,
+  o.name                 AS name,
+  o.type                 AS type,
+  o.segment              AS segment,
+  o.website              AS website,
+  o.hq_country           AS hq_country,
+  o.tags                 AS tags,
+  o.short_description    AS short_description,
+  op.indication_area     AS indication_area,
+  op.tech_focus          AS tech_focus,
+  op.stage               AS stage,
+  op.therapeutic_modality AS therapeutic_modality,
+  op.tags                AS profile_tags,
+  op.value_prop_text     AS value_prop_text
+FROM organizations o
+LEFT JOIN organization_profiles op
+  ON op.organization_id = o.id;
+
+
+-- 4) Contacts for an organization (people + affiliations)
+CREATE VIEW api_org_contacts AS
+SELECT
+  o.id                   AS org_id,
+  o.name                 AS org_name,
+  p.id                   AS person_id,
+  p.full_name            AS full_name,
+  p.primary_email        AS email,
+  p.linkedin_url         AS linkedin_url,
+  poa.title              AS title,
+  poa.department         AS department,
+  poa.is_primary         AS is_primary_contact
+FROM organizations o
+JOIN person_organization_affiliations poa
+  ON poa.organization_id = o.id
+JOIN persons p
+  ON p.id = poa.person_id;
+
+
+-- 5) Warm paths: best SBTech intros into each organization
+CREATE VIEW api_org_warm_paths AS
+SELECT
+  target_org.id              AS target_org_id,
+  target_org.name            AS target_org_name,
+  target_person.id           AS target_person_id,
+  target_person.full_name    AS target_person_name,
+  poa_target.title           AS target_person_title,
+  sb_person.id               AS sb_person_id,
+  sb_person.full_name        AS sb_person_name,
+  pr.relationship_type       AS relationship_type,
+  pr.strength_score          AS strength_score,
+  pr.last_contact_at         AS last_contact_at,
+  pr.notes                   AS relationship_notes
+FROM organizations target_org
+JOIN person_organization_affiliations poa_target
+  ON poa_target.organization_id = target_org.id
+JOIN persons target_person
+  ON target_person.id = poa_target.person_id
+JOIN person_relationships pr
+  ON pr.to_person_id = target_person.id
+JOIN persons sb_person
+  ON sb_person.id = pr.from_person_id
+JOIN person_organization_affiliations poa_sb
+  ON poa_sb.person_id = sb_person.id
+JOIN organizations sb_org
+  ON sb_org.id = poa_sb.organization_id
+WHERE sb_org.type = 'sbtech_internal'
+  AND target_org.type = 'target';
+
+
+-- 6) Partner opportunities (optional, for pipeline UI later)
+CREATE VIEW api_partner_opportunities AS
+SELECT
+  o.id                       AS opportunity_id,
+  o.from_org_id              AS from_org_id,
+  ofrom.name                 AS from_org_name,
+  o.to_org_id                AS to_org_id,
+  oto.name                   AS to_org_name,
+  o.status                   AS status,
+  o.stage_reason             AS stage_reason,
+  o.potential_value_usd      AS potential_value_usd,
+  o.created_at               AS created_at,
+  o.updated_at               AS updated_at
+FROM opportunities o
+JOIN organizations ofrom ON ofrom.id = o.from_org_id
+JOIN organizations oto   ON oto.id   = o.to_org_id;
